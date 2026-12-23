@@ -11,7 +11,7 @@ import (
 )
 
 // ErrBodyTooLarge is returned by Text, Bytes and JSON when the response body is
-// longer than Config.MaxBodyBytes.
+// longer than Init.MaxBodyBytes or, if that is zero, Config.MaxBodyBytes.
 var ErrBodyTooLarge = errors.New(errorPrefix + "response body too large")
 
 // Response is the result of a request. HTTP error statuses (4xx and 5xx)
@@ -80,7 +80,7 @@ func (r *Response) Text() (string, error) {
 
 // Bytes reads the whole body and closes it. A close error is ignored because
 // the data has already been read in full by then. A body longer than
-// Config.MaxBodyBytes returns ErrBodyTooLarge and no data.
+// the MaxBodyBytes limit returns ErrBodyTooLarge and no data.
 func (r *Response) Bytes() ([]byte, error) {
 	if r.Body == nil {
 		return nil, wrapError(errors.New("response body is nil"))

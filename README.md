@@ -107,9 +107,9 @@ res, err := client.Fetch("https://api.example.com/users/1")
 `Text`, `Bytes` y `JSON` cargan el cuerpo entero en memoria. Con servidores en los que no confías puedes limitarlo con `MaxBodyBytes`:
 
 ```go
-client := gofetch.New(gofetch.Config{MaxBodyBytes: 10 << 20}) // 10 MiB
-
-res, err := client.Fetch("https://api.example.com/users")
+res, err := gofetch.Fetch("https://api.example.com/users", gofetch.Init{
+	MaxBodyBytes: 10 << 20, // 10 MiB
+})
 if err != nil {
 	return err
 }
@@ -119,7 +119,15 @@ if errors.Is(err, gofetch.ErrBodyTooLarge) {
 }
 ```
 
-Es opcional: cero o negativo significa sin límite. Cuenta los bytes ya descomprimidos y no afecta a quien lee `res.Body` directamente.
+Es opcional y por defecto no hay límite. Cuenta los bytes ya descomprimidos y no afecta a quien lee `res.Body` directamente.
+
+Para aplicar el mismo límite a todas las peticiones de un cliente, ponlo en `Config`:
+
+```go
+client := gofetch.New(gofetch.Config{MaxBodyBytes: 10 << 20})
+```
+
+El valor de `Init` manda sobre el de `Config`: cero usa el del cliente y un valor negativo quita el límite en esa petición.
 
 ## Cabeceras y Host
 

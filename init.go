@@ -27,4 +27,10 @@ type Init struct {
 	// this request. Zero keeps the http.Client's own Timeout, which is no limit
 	// for http.DefaultClient. A negative value is an error.
 	Timeout time.Duration
+	// MaxBodyBytes limits how many bytes Text, Bytes and JSON read from the
+	// response body, counted after gzip decoding. Reading a longer body fails
+	// with ErrBodyTooLarge. Zero uses Config.MaxBodyBytes, which is no limit by
+	// default. Negative means no limit, even if the Client has one. Reading
+	// Response.Body directly is never limited.
+	MaxBodyBytes int64
 }

@@ -204,3 +204,52 @@ func TestMaxBodyBytesCountsDecompressedBytes(t *testing.T) {
 		t.Errorf("errors.Is(err, ErrBodyTooLarge) = false for %v", err)
 	}
 }
+
+func TestInitMaxBodyBytes(t *testing.T) {
+	const payload = "1234567890"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, payload)
+	}))
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name    string
+		config  int64
+		init    int64
+		wantErr bool
+	}{
+		{"neither set", 0, 0, false},
+		{"only init", 0, 9, true},
+		{"zero keeps the client limit", 9, 0, true},
+		{"lower replaces the client limit", 100, 9, true},
+		{"higher replaces the client limit", 9, 10, false},
+		{"negative removes the client limit", 9, -1, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			client := gofetch.New(gofetch.Config{MaxBodyBytes: tc.config})
+			res, err := client.Fetch(srv.URL, gofetch.Init{MaxBodyBytes: tc.init})
+			if err != nil {
+				t.Fatalf("Fetch: %v", err)
+			}
+			got, err := res.Text()
+			if tc.wantErr {
+				if !errors.Is(err, gofetch.ErrBodyTooLarge) {
+					t.Errorf("errors.Is(err, ErrBodyTooLarge) = false for %v", err)
+				}
+			} else if err != nil || got != payload {
+				t.Errorf("Text = (%q, %v), want %q", got, err, payload)
+			}
+		})
+	}
+
+	t.Run("package-level Fetch", func(t *testing.T) {
+		res, err := gofetch.Fetch(srv.URL, gofetch.Init{MaxBodyBytes: 9})
+		if err != nil {
+			t.Fatalf("Fetch: %v", err)
+		}
+		if _, err := res.Text(); !errors.Is(err, gofetch.ErrBodyTooLarge) {
+			t.Errorf("errors.Is(err, ErrBodyTooLarge) = false for %v", err)
+		}
+	})
+}

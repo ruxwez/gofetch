@@ -16,10 +16,8 @@ const errorPrefix = "gofetch: "
 type Config struct {
 	// HTTPClient sends the requests. Nil means http.DefaultClient.
 	HTTPClient *http.Client
-	// MaxBodyBytes limits how many bytes Text, Bytes and JSON read from a
-	// response body, counted after gzip decoding. Reading a longer body fails
-	// with ErrBodyTooLarge. Zero or negative means no limit. Reading
-	// Response.Body directly is never limited.
+	// MaxBodyBytes is the default for requests that leave Init.MaxBodyBytes at
+	// zero. Zero or negative means no limit.
 	MaxBodyBytes int64
 }
 
@@ -111,6 +109,9 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	if c != nil {
 		httpClient = c.httpClient
 		maxBodyBytes = c.maxBodyBytes
+	}
+	if init.MaxBodyBytes != 0 {
+		maxBodyBytes = init.MaxBodyBytes
 	}
 	if httpClient == nil {
 		httpClient = http.DefaultClient
