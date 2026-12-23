@@ -7,6 +7,9 @@ import (
 
 // Headers maps header names to values. Names are matched case-insensitively.
 // A "Host" entry sets the request host instead of a request header.
+//
+// Each name is sent once. To send several values, join them in one string:
+// with ", " for list headers such as Accept, or with "; " for Cookie.
 type Headers map[string]string
 
 // Init describes a single request. The zero value is a GET request with no

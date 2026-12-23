@@ -142,6 +142,17 @@ res, err := gofetch.Fetch(endpoint, gofetch.Init{
 
 Los nombres se comparan sin distinguir mayúsculas. El mapa del llamador nunca se modifica. Un `Content-Type` en `Headers` (con cualquier capitalización) tiene prioridad sobre el inferido.
 
+Cada cabecera se envía una sola vez. Para mandar varios valores, júntalos en el mismo texto: con comas en las cabeceras que admiten listas, como `Accept`, y con punto y coma en `Cookie`:
+
+```go
+gofetch.Headers{
+	"Accept": "application/json, text/plain",
+	"Cookie": "a=1; b=2",
+}
+```
+
+En HTTP, una lista separada por comas equivale a repetir la cabecera. Enviar la misma cabecera en líneas separadas no está soportado. Las de la respuesta sí conservan todos sus valores, porque `res.Headers` es un `http.Header`: usa `res.Headers.Values("Set-Cookie")`.
+
 ## Tipos de `Body`
 
 | Tipo de `Body` | Content-Type inferido |
