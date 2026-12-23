@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"sort"
 	"strings"
 )
@@ -16,6 +17,12 @@ const errorPrefix = "gofetch: "
 type Config struct {
 	// HTTPClient sends the requests. Nil means http.DefaultClient.
 	HTTPClient *http.Client
+	// BaseURL is prepended to the URLs given to Client.Fetch, so they can be
+	// just paths. It must be an absolute URL without query or fragment; Fetch
+	// returns an error otherwise. The two are joined with a single slash and
+	// the path of BaseURL is always kept. URLs with their own scheme and host
+	// ignore BaseURL. Empty means no base.
+	BaseURL string
 	// MaxBodyBytes is the default for requests that leave Init.MaxBodyBytes at
 	// zero. Zero or negative means no limit.
 	MaxBodyBytes int64
@@ -25,15 +32,21 @@ type Config struct {
 // concurrent use. A Client never modifies the http.Client it was given.
 type Client struct {
 	httpClient   *http.Client
+	baseURL      string
 	maxBodyBytes int64
 }
 
 // New returns a Client configured with cfg.
 func New(cfg Config) *Client {
-	return &Client{httpClient: cfg.HTTPClient, maxBodyBytes: cfg.MaxBodyBytes}
+	return &Client{
+		httpClient:   cfg.HTTPClient,
+		baseURL:      cfg.BaseURL,
+		maxBodyBytes: cfg.MaxBodyBytes,
+	}
 }
 
-// Fetch sends a request to url described by at most one Init. It returns the
+// Fetch sends a request to url described by at most one Init. If the Client has
+// a Config.BaseURL, url can be just a path relative to it. It returns the
 // response for any HTTP status; 4xx and 5xx are not errors. The caller owns
 // Response.Body and should close it, unless Text, Bytes or JSON already did.
 func (c *Client) Fetch(url string, init ...Init) (*Response, error) {
@@ -47,6 +60,10 @@ func (c *Client) Fetch(url string, init ...Init) (*Response, error) {
 func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	if len(inits) > 1 {
 		return nil, fmt.Errorf("at most one Init is allowed, got %d", len(inits))
+	}
+	var cfg Client
+	if c != nil {
+		cfg = *c
 	}
 	var init Init
 	if len(inits) == 1 {
@@ -69,7 +86,11 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	var req *http.Request
+	url, err = resolveURL(cfg.baseURL, url)
+	if err == nil {
+		req, err = http.NewRequestWithContext(ctx, method, url, body)
+	}
 	if err == nil && init.Timeout < 0 {
 		err = errors.New("negative Init.Timeout")
 	}
@@ -104,15 +125,11 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 		req.Header.Set("Content-Type", contentType)
 	}
 
-	var httpClient *http.Client
-	var maxBodyBytes int64
-	if c != nil {
-		httpClient = c.httpClient
-		maxBodyBytes = c.maxBodyBytes
-	}
+	maxBodyBytes := cfg.maxBodyBytes
 	if init.MaxBodyBytes != 0 {
 		maxBodyBytes = init.MaxBodyBytes
 	}
+	httpClient := cfg.httpClient
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
@@ -128,6 +145,32 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 		return nil, err
 	}
 	return newResponse(resp, maxBodyBytes), nil
+}
+
+// resolveURL joins ref to base. It joins text instead of using
+// url.ResolveReference, which would drop the path of base for "/users".
+func resolveURL(base, ref string) (string, error) {
+	if base == "" || isAbsoluteURL(ref) {
+		return ref, nil
+	}
+	u, err := neturl.Parse(base)
+	if err != nil {
+		return "", fmt.Errorf("invalid Config.BaseURL: %w", err)
+	}
+	if u.Scheme == "" || u.Host == "" || strings.ContainsAny(base, "?#") {
+		return "", errors.New("invalid Config.BaseURL: must be an absolute URL without query or fragment")
+	}
+	if ref == "" || ref[0] == '?' || ref[0] == '#' {
+		return base + ref, nil
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(ref, "/"), nil
+}
+
+// isAbsoluteURL reports whether s starts with "scheme://". A "://" later on,
+// such as in a query value, does not count.
+func isAbsoluteURL(s string) bool {
+	scheme, _, ok := strings.Cut(s, "://")
+	return ok && scheme != "" && !strings.ContainsAny(scheme, "/?#")
 }
 
 // wrapError prefixes err with "gofetch: " once while keeping the error chain

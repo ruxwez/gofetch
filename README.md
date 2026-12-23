@@ -102,6 +102,21 @@ res, err := client.Fetch("https://api.example.com/users/1")
 
 `Config.HTTPClient` nil usa `http.DefaultClient`. El valor cero de `Client` (`var c gofetch.Client`) también funciona y es seguro de usar concurrentemente. `gofetch.Fetch` usa un cliente por defecto del paquete.
 
+### URL base
+
+Con `BaseURL` creas un cliente que apunta a una API y luego pasas solo los paths:
+
+```go
+api := gofetch.New(gofetch.Config{BaseURL: "https://api.example.com/v1"})
+
+res, err := api.Fetch("/users/1") // https://api.example.com/v1/users/1
+```
+
+- La base y el path se unen con una sola `/`, así que `users/1` y `/users/1` dan lo mismo. El path de la base (`/v1`) siempre se conserva.
+- También puedes añadir la query: `api.Fetch("/users?page=2")`.
+- Una URL completa, como `https://otro.example.com/x`, se usa tal cual e ignora la base. Por eso no pases a `Fetch` texto de usuarios sin validar: podrían elegir el host. Para meter un valor en el path usa `url.PathEscape`.
+- `BaseURL` debe ser una URL absoluta sin query ni fragmento; si no lo es, `Fetch` devuelve un error.
+
 ### Límite de tamaño de la respuesta
 
 `Text`, `Bytes` y `JSON` cargan el cuerpo entero en memoria. Con servidores en los que no confías puedes limitarlo con `MaxBodyBytes`:
