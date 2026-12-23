@@ -62,6 +62,18 @@ defer res.Close()
 
 ## Timeout y cancelación
 
+**Por defecto no hay timeout**: si el servidor no contesta, `Fetch` puede esperar para siempre. Para ponerle un límite a una petición usa `Timeout`:
+
+```go
+res, err := gofetch.Fetch("https://api.example.com/lento", gofetch.Init{
+	Timeout: 5 * time.Second,
+})
+```
+
+`Timeout` es opcional y cubre la petición entera, incluidas las redirecciones y la lectura del cuerpo. Si lo indicas, sustituye en esa petición al `Timeout` del `http.Client`; si es cero, se respeta el del cliente. Un valor negativo es un error.
+
+Para cancelar desde fuera, o compartir un plazo entre varias operaciones, usa `Signal`:
+
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
@@ -76,7 +88,7 @@ if err != nil {
 defer res.Close()
 ```
 
-`Signal` es un `context.Context`; si es `nil` se usa `context.Background()`.
+`Signal` es un `context.Context`; si es `nil` se usa `context.Background()`. Se puede combinar con `Timeout`: gana el que venza primero. En ambos casos `errors.Is(err, context.DeadlineExceeded)` detecta el timeout.
 
 ## Cliente propio
 
@@ -89,6 +101,25 @@ res, err := client.Fetch("https://api.example.com/users/1")
 ```
 
 `Config.HTTPClient` nil usa `http.DefaultClient`. El valor cero de `Client` (`var c gofetch.Client`) también funciona y es seguro de usar concurrentemente. `gofetch.Fetch` usa un cliente por defecto del paquete.
+
+### Límite de tamaño de la respuesta
+
+`Text`, `Bytes` y `JSON` cargan el cuerpo entero en memoria. Con servidores en los que no confías puedes limitarlo con `MaxBodyBytes`:
+
+```go
+client := gofetch.New(gofetch.Config{MaxBodyBytes: 10 << 20}) // 10 MiB
+
+res, err := client.Fetch("https://api.example.com/users")
+if err != nil {
+	return err
+}
+users, err := res.JSON[[]User]()
+if errors.Is(err, gofetch.ErrBodyTooLarge) {
+	// la respuesta supera el límite
+}
+```
+
+Es opcional: cero o negativo significa sin límite. Cuenta los bytes ya descomprimidos y no afecta a quien lee `res.Body` directamente.
 
 ## Cabeceras y Host
 
@@ -114,6 +145,8 @@ Los nombres se comparan sin distinguir mayúsculas. El mapa del llamador nunca s
 | `url.Values` | `application/x-www-form-urlencoded;charset=UTF-8` |
 | `io.Reader` | ninguno |
 | valor que implementa `gofetch.BodyEncoder` | el que devuelva `EncodeBody()` |
+
+Si el cuerpo implementa `io.Closer` (por ejemplo, un `*os.File`), `Fetch` lo cierra, igual que `net/http`.
 
 Cualquier otro tipo devuelve un error que indica el tipo y sugiere `gofetch.JSON`. Si `v` no se puede serializar a JSON, el error aparece al ejecutar `Fetch`.
 
@@ -141,6 +174,8 @@ if err != nil {
 	return err
 }
 ```
+
+Una respuesta sin cuerpo, como un `204 No Content`, no es JSON válido: `res.JSON[T]()` devuelve un error. Mira `res.Status` antes de decodificar si el servidor puede responder así.
 
 ## Cuándo llamar a `Close`
 

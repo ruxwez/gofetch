@@ -3,10 +3,16 @@ package gofetch
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 )
+
+// ErrBodyTooLarge is returned by Text, Bytes and JSON when the response body is
+// longer than Config.MaxBodyBytes.
+var ErrBodyTooLarge = errors.New(errorPrefix + "response body too large")
 
 // Response is the result of a request. HTTP error statuses (4xx and 5xx)
 // produce a Response with OK false and a nil error.
@@ -27,10 +33,12 @@ type Response struct {
 	Body io.ReadCloser
 	// Raw is the underlying net/http response.
 	Raw *http.Response
+
+	maxBodyBytes int64 // zero or negative means no limit
 }
 
 // newResponse builds a Response from a net/http response.
-func newResponse(resp *http.Response) *Response {
+func newResponse(resp *http.Response, maxBodyBytes int64) *Response {
 	res := &Response{
 		OK:         resp.StatusCode >= 200 && resp.StatusCode <= 299,
 		Status:     resp.StatusCode,
@@ -38,6 +46,8 @@ func newResponse(resp *http.Response) *Response {
 		Headers:    resp.Header,
 		Body:       resp.Body,
 		Raw:        resp,
+
+		maxBodyBytes: maxBodyBytes,
 	}
 	if resp.Request != nil {
 		res.Redirected = resp.Request.Response != nil
@@ -69,15 +79,25 @@ func (r *Response) Text() (string, error) {
 }
 
 // Bytes reads the whole body and closes it. A close error is ignored because
-// the data has already been read in full by then.
+// the data has already been read in full by then. A body longer than
+// Config.MaxBodyBytes returns ErrBodyTooLarge and no data.
 func (r *Response) Bytes() ([]byte, error) {
 	if r.Body == nil {
 		return nil, wrapError(errors.New("response body is nil"))
 	}
 	defer r.Body.Close()
-	data, err := io.ReadAll(r.Body)
+	var body io.Reader = r.Body
+	limited := r.maxBodyBytes > 0 && r.maxBodyBytes < math.MaxInt64
+	if limited {
+		// One extra byte tells a body at the limit from a longer one.
+		body = io.LimitReader(body, r.maxBodyBytes+1)
+	}
+	data, err := io.ReadAll(body)
 	if err != nil {
 		return nil, wrapError(err)
+	}
+	if limited && int64(len(data)) > r.maxBodyBytes {
+		return nil, fmt.Errorf("%w: limit is %d bytes", ErrBodyTooLarge, r.maxBodyBytes)
 	}
 	return data, nil
 }

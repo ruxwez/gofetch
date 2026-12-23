@@ -2,7 +2,9 @@ package gofetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -14,17 +16,23 @@ const errorPrefix = "gofetch: "
 type Config struct {
 	// HTTPClient sends the requests. Nil means http.DefaultClient.
 	HTTPClient *http.Client
+	// MaxBodyBytes limits how many bytes Text, Bytes and JSON read from a
+	// response body, counted after gzip decoding. Reading a longer body fails
+	// with ErrBodyTooLarge. Zero or negative means no limit. Reading
+	// Response.Body directly is never limited.
+	MaxBodyBytes int64
 }
 
 // Client executes requests. The zero value is ready to use and safe for
 // concurrent use. A Client never modifies the http.Client it was given.
 type Client struct {
-	httpClient *http.Client
+	httpClient   *http.Client
+	maxBodyBytes int64
 }
 
 // New returns a Client configured with cfg.
 func New(cfg Config) *Client {
-	return &Client{httpClient: cfg.HTTPClient}
+	return &Client{httpClient: cfg.HTTPClient, maxBodyBytes: cfg.MaxBodyBytes}
 }
 
 // Fetch sends a request to url described by at most one Init. It returns the
@@ -64,7 +72,14 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err == nil && init.Timeout < 0 {
+		err = errors.New("negative Init.Timeout")
+	}
 	if err != nil {
+		// Do closes the body even on errors, but it is never reached here.
+		if closer, ok := body.(io.Closer); ok {
+			_ = closer.Close()
+		}
 		return nil, err
 	}
 
@@ -92,17 +107,26 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	}
 
 	var httpClient *http.Client
+	var maxBodyBytes int64
 	if c != nil {
 		httpClient = c.httpClient
+		maxBodyBytes = c.maxBodyBytes
 	}
 	if httpClient == nil {
 		httpClient = http.DefaultClient
+	}
+	if init.Timeout > 0 {
+		// Copy so the caller's client is not modified. The copy shares its
+		// Transport, so connections are still pooled.
+		withTimeout := *httpClient
+		withTimeout.Timeout = init.Timeout
+		httpClient = &withTimeout
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
-	return newResponse(resp), nil
+	return newResponse(resp, maxBodyBytes), nil
 }
 
 // wrapError prefixes err with "gofetch: " once while keeping the error chain
