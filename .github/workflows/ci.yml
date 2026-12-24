@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -18,6 +22,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: gofmt
+        # Git on Windows may check out CRLF line endings, which gofmt rejects.
+        if: runner.os == 'Linux'
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: vet
         run: go vet ./...
