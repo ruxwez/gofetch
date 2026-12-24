@@ -55,7 +55,19 @@ headers := gofetch.Headers{
 }
 ```
 
-Sending the same header on separate lines is not supported.
+Both forms are equivalent in HTTP, but some servers need the same header on separate lines. For those, use `HeaderValues`, which is an `http.Header`:
+
+```go
+res, err := gofetch.Fetch("https://api.example.com/users", gofetch.Init{
+	HeaderValues: http.Header{"X-Tag": {"a", "b"}},
+})
+```
+
+It replaces the headers with the same name in `Headers`. An empty list omits a header, which is how you remove one of the [client's default headers](client.md#default-headers) from a request:
+
+```go
+HeaderValues: http.Header{"Authorization": nil}
+```
 
 ### Headers with special treatment
 
@@ -77,6 +89,7 @@ The type of `Body` decides how it is sent and which `Content-Type` is inferred:
 | `string` | `text/plain;charset=UTF-8` |
 | `[]byte` | none |
 | `url.Values` | `application/x-www-form-urlencoded;charset=UTF-8` |
+| `gofetch.FormData` | `multipart/form-data` with its boundary |
 | `io.Reader` | none |
 | a value implementing `gofetch.BodyEncoder` | the one returned by `EncodeBody` |
 
@@ -118,7 +131,29 @@ res, err := gofetch.Fetch("https://example.com/login", gofetch.Init{
 })
 ```
 
-For forms with files, see [Upload a multipart form](recipes.md#upload-a-multipart-form).
+### Forms with files
+
+`gofetch.FormData` builds a `multipart/form-data` body, like the `FormData` of JavaScript:
+
+```go
+file, err := os.Open("photo.png")
+if err != nil {
+	return err
+}
+var form gofetch.FormData
+form.Append("title", "My photo")
+form.AppendFile("file", file, "photo.png") // closed by Fetch
+
+res, err := gofetch.Fetch("https://example.com/photos", gofetch.Init{
+	Method: "POST",
+	Body:   form,
+})
+```
+
+- Don't set the `Content-Type` yourself: it includes a boundary that only the form knows.
+- The content type of each file is inferred from the extension of its name. If it is unknown, it is `application/octet-stream`.
+- Files are streamed, not loaded into memory. For this reason, a form with files can only be sent once: it isn't retried, and a 307 or 308 redirect isn't followed.
+- The `Content-Length` is sent if all files are a non-empty `*os.File`, `*bytes.Reader`, `*bytes.Buffer` or `*strings.Reader`. With any other reader, the form is sent with chunked transfer encoding over HTTP/1.1.
 
 ### Readers and files
 

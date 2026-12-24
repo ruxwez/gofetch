@@ -38,9 +38,11 @@ Returns a request body that serializes `v` with `encoding/json` when the request
 type Init struct {
 	Method       string
 	Headers      Headers
+	HeaderValues http.Header
 	Body         any
 	Signal       context.Context
 	Timeout      time.Duration
+	Retries      int
 	MaxBodyBytes int64
 }
 ```
@@ -51,9 +53,11 @@ Describes a request. The zero value is a `GET` with no body.
 | --- | --- | --- |
 | `Method` | `GET` | HTTP method, converted to uppercase |
 | `Headers` | none | [Request headers](requests.md#headers) |
+| `HeaderValues` | none | [Headers sent once per value](requests.md#several-values-in-one-header) |
 | `Body` | no body | [Supported types](requests.md#body) |
 | `Signal` | `context.Background()` | [Context](timeouts-and-cancellation.md#signal) that controls the request |
-| `Timeout` | the `http.Client`'s | [Limit for the entire request](timeouts-and-cancellation.md#timeout). A negative value is an error |
+| `Timeout` | the `http.Client`'s | [Limit for the entire request](timeouts-and-cancellation.md#timeout). A negative value removes it |
+| `Retries` | the client's | [Times to retry](client.md#retries) a failed request. A negative value means none |
 | `MaxBodyBytes` | the client's | [Limit for `JSON`, `Text` and `Bytes`](responses.md#limiting-the-size). A negative value removes it |
 
 ### `Headers`
@@ -62,7 +66,7 @@ Describes a request. The zero value is a `GET` with no body.
 type Headers map[string]string
 ```
 
-Request headers. Names are case-insensitive and each one is sent once. `Host` sets the host of the request.
+Request headers. Names are case-insensitive and each one is sent once; use `Init.HeaderValues` to repeat them. `Host` sets the host of the request.
 
 ### `Config`
 
@@ -70,6 +74,8 @@ Request headers. Names are case-insensitive and each one is sent once. `Host` se
 type Config struct {
 	HTTPClient   *http.Client
 	BaseURL      string
+	Headers      Headers
+	Retries      int
 	MaxBodyBytes int64
 }
 ```
@@ -80,6 +86,8 @@ Configures a [client](client.md).
 | --- | --- | --- |
 | `HTTPClient` | `http.DefaultClient` | Sends the requests. It is never modified |
 | `BaseURL` | no base | [Absolute URL](client.md#base-url) without query or fragment |
+| `Headers` | none | [Default headers](client.md#default-headers), sent only to the origin of `BaseURL` |
+| `Retries` | none | Default for requests that don't set `Init.Retries`. A negative value also means none |
 | `MaxBodyBytes` | no limit | Default for requests that don't set `Init.MaxBodyBytes`. A negative value also means no limit |
 
 ### `Client`
@@ -133,6 +141,20 @@ func (r *Response) Close() error
 | `Text` | Reads and closes the body, and returns it as a string |
 | `Bytes` | Reads and closes the body, and returns it as bytes |
 | `Close` | Closes the body without reading it. Does nothing if the response or its body is `nil` |
+
+### `FormData`
+
+```go
+type FormData struct {
+	// unexported fields
+}
+
+func (f *FormData) Append(name, value string)
+func (f *FormData) AppendFile(name string, file io.Reader, filename string)
+func (f FormData) EncodeBody() (io.Reader, string, error)
+```
+
+A `multipart/form-data` body, for [forms with files](requests.md#forms-with-files). The zero value is an empty form.
 
 ### `BodyEncoder`
 

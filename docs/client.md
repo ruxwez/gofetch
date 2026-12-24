@@ -17,6 +17,8 @@ All fields are optional:
 | Field | Default | Description |
 | --- | --- | --- |
 | `BaseURL` | none | Prepended to the URLs passed to `Fetch` |
+| `Headers` | none | [Default headers](#default-headers) for its requests |
+| `Retries` | none | How many times to [retry](#retries) a failed request |
 | `HTTPClient` | `http.DefaultClient` | Sends the requests |
 | `MaxBodyBytes` | no limit | See [Limiting the size](responses.md#limiting-the-size) |
 
@@ -54,6 +56,59 @@ res, err := api.Fetch("/users/" + url.PathEscape(userID))
 ```
 
 `url.PathEscape` escapes `/`, `?` and `#`, but it leaves `.` and `..` as they are, and some servers resolve `/users/..` to the parent path. Validate the value if you can, for example by requiring it to be a number.
+
+## Default headers
+
+```go
+api := gofetch.New(gofetch.Config{
+	BaseURL: "https://api.example.com/v1",
+	Headers: gofetch.Headers{
+		"Authorization": "Bearer " + token,
+		"User-Agent":    "my-app/1.0",
+	},
+})
+```
+
+They are sent with every request. For the same name, the first of these wins:
+
+1. `Init.HeaderValues`
+2. `Init.Headers`
+3. The `Content-Type` inferred from the body
+4. `Config.Headers`
+
+Default headers often hold credentials, so they never leave their origin, that is, the scheme, host and port of `BaseURL`:
+
+- A full URL to another origin doesn't get them.
+- A redirect to another origin removes them, even if it later comes back. This includes a redirect from `http` to `https`, so use the final URL as the base.
+
+Without a `BaseURL`, they are sent to any URL you pass to `Fetch`, and removed if a redirect leaves its origin.
+
+`New` copies the map, so later changes to it have no effect. For a token that changes over time, see [Send a token that changes](recipes.md#send-a-token-that-changes).
+
+## Retries
+
+By default a request is sent once. `Retries` is how many more times it can be sent if it fails:
+
+```go
+api := gofetch.New(gofetch.Config{
+	BaseURL: "https://api.example.com/v1",
+	Retries: 3, // up to 4 attempts
+})
+```
+
+`Init.Retries` replaces it for one request, and a negative value disables it.
+
+**What is retried.** Network errors, timeouts and statuses 408, 429, 500, 502, 503 and 504. Invalid certificates, errors from `CheckRedirect` and anything after `Signal` ends are not.
+
+**Which requests.** Only those that are safe to repeat:
+
+- `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT` and `DELETE`.
+- Any other method, such as `POST`, if it has an `Idempotency-Key` or `X-Idempotency-Key` header. Only send it if the server supports it, because it is what prevents duplicates.
+- The body can't be a stream, such as a file, because it can only be read once.
+
+**How long it waits.** What the server asks for in `Retry-After` or, without it, an exponential backoff that starts at up to 250 ms and doubles each time, up to 30 seconds. If the server asks for more than 30 seconds, or the deadline of `Signal` would expire first, it doesn't wait and returns what it has.
+
+If all attempts fail, `Fetch` returns the last response or error, so keep checking `err` and `res.OK`. Errors while reading the body are not retried, because `Fetch` has already returned.
 
 ## Custom `http.Client`
 
@@ -108,8 +163,4 @@ fmt.Println(res.Status, res.Headers.Get("Location"))
 When redirects are followed, a `POST` becomes a `GET` without a body after a 301, 302 or 303, and is sent again as is after a 307 or 308.
 
 > [!WARNING]
-> When a redirect leads to an unrelated domain, `net/http` removes `Authorization` and `Cookie`, but **not** custom headers such as `X-Api-Key`. If you send secrets in custom headers, disable redirects or check the destination in `CheckRedirect`.
-
-### Common headers
-
-`Config` has no option for default headers. Use a [custom transport](recipes.md#send-a-token-in-every-request) or a small function that builds the `Init`.
+> When a redirect leads to an unrelated domain, `net/http` removes `Authorization` and `Cookie`, but **not** custom headers such as `X-Api-Key` that you set in `Init`. Put secrets in [`Config.Headers`](#default-headers), which gofetch removes, or check the destination in `CheckRedirect`.

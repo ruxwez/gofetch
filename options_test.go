@@ -68,6 +68,7 @@ func TestFetchTimeoutAndHTTPClient(t *testing.T) {
 		{"zero keeps the client timeout", time.Hour, 0, time.Hour},
 		{"shorter replaces the client timeout", time.Hour, time.Minute, time.Minute},
 		{"longer replaces the client timeout", time.Minute, time.Hour, time.Hour},
+		{"negative removes the client timeout", time.Minute, -1, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +105,6 @@ func TestFetchClosesBodyWhenNotSent(t *testing.T) {
 		init gofetch.Init
 	}{
 		{"invalid URL", "http://[::1]:namedport", gofetch.Init{}},
-		{"negative timeout", "http://example.test/", gofetch.Init{Timeout: -time.Second}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
