@@ -45,8 +45,14 @@ func (f *FormData) AppendFile(name string, file io.Reader, filename string) {
 
 // EncodeBody implements BodyEncoder.
 func (f FormData) EncodeBody() (io.Reader, string, error) {
-	var buf bytes.Buffer // multipart framing and text fields up to the next file
-	form := multipart.NewWriter(&buf)
+	var buf bytes.Buffer
+	return f.encode(&buf, &buf)
+}
+
+// encode builds the body. buf holds the multipart framing and text fields up to
+// the next file. w writes to buf; it is a parameter so tests can make it fail.
+func (f FormData) encode(buf *bytes.Buffer, w io.Writer) (io.Reader, string, error) {
+	form := multipart.NewWriter(w)
 	body := &formBody{}
 	var readers []io.Reader
 	lengthKnown := true
@@ -93,7 +99,7 @@ func (f FormData) EncodeBody() (io.Reader, string, error) {
 	if !lengthKnown {
 		body.length = -1
 	}
-	body.Reader = io.MultiReader(append(readers, &buf)...)
+	body.Reader = io.MultiReader(append(readers, buf)...)
 	return body, form.FormDataContentType(), nil
 }
 
