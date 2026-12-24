@@ -10,12 +10,6 @@ Go **1.27** or later. gofetch uses generic methods, such as `res.JSON[User]()`, 
 go get github.com/ruxwez/gofetch
 ```
 
-To try changes before they are released, use the `nightly` branch. It may be unstable:
-
-```sh
-go get github.com/ruxwez/gofetch@nightly
-```
-
 ## Your first request
 
 ```go
@@ -106,6 +100,7 @@ The API looks familiar, but the behavior is that of `net/http`, not of a browser
 | `await response.bytes()` | `res.Bytes()` |
 | `body: JSON.stringify(value)` | `Body: gofetch.JSON(value)`, which also sets the `Content-Type` |
 | `new URLSearchParams(...)` as the body | `url.Values` as the body |
+| `new FormData()` as the body | `gofetch.FormData` as the body |
 | `signal: controller.signal` | `Signal: ctx`, a `context.Context` |
 | `signal: AbortSignal.timeout(5000)` | `Timeout: 5 * time.Second` |
 | `redirect: "manual"` | `CheckRedirect` in your own `http.Client`; see [Redirects](client.md#redirects) |

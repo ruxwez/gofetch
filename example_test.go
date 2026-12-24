@@ -1,10 +1,14 @@
 package gofetch_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"time"
 
 	"github.com/ruxwez/gofetch"
 )
@@ -76,4 +80,81 @@ func ExampleFetch_postJSON() {
 	fmt.Printf("%d %s %s %s %s\n", res.Status, res.StatusText, got.Method, got.ContentType, got.Body)
 	// Output:
 	// 201 Created POST application/json {"name":"Ada"}
+}
+
+func ExampleNew() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s %s", r.URL.Path, r.Header.Get("Authorization"))
+	}))
+	defer srv.Close()
+
+	api := gofetch.New(gofetch.Config{
+		BaseURL: srv.URL + "/v1",
+		Headers: gofetch.Headers{"Authorization": "Bearer token"},
+		Retries: 2,
+	})
+	res, err := api.Fetch("/users/1")
+	if err != nil {
+		fmt.Println("fetch:", err)
+		return
+	}
+	text, err := res.Text()
+	fmt.Println(text, err)
+	// Output:
+	// /v1/users/1 Bearer token <nil>
+}
+
+func ExampleInit_timeout() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done() // never answers
+	}))
+	defer srv.Close()
+
+	_, err := gofetch.Fetch(srv.URL, gofetch.Init{Timeout: 20 * time.Millisecond})
+	fmt.Println(errors.Is(err, context.DeadlineExceeded))
+	// Output:
+	// true
+}
+
+func ExampleInit_maxBodyBytes() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "a long response")
+	}))
+	defer srv.Close()
+
+	res, err := gofetch.Fetch(srv.URL, gofetch.Init{MaxBodyBytes: 5})
+	if err != nil {
+		fmt.Println("fetch:", err)
+		return
+	}
+	_, err = res.Text()
+	fmt.Println(errors.Is(err, gofetch.ErrBodyTooLarge))
+	// Output:
+	// true
+}
+
+func ExampleFormData() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, header, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		fmt.Fprintf(w, "%s: %s, %d bytes", r.FormValue("title"), header.Filename, header.Size)
+	}))
+	defer srv.Close()
+
+	var form gofetch.FormData
+	form.Append("title", "Notes")
+	form.AppendFile("file", "notes.txt", strings.NewReader("hello"))
+
+	res, err := gofetch.Fetch(srv.URL, gofetch.Init{Method: "POST", Body: form})
+	if err != nil {
+		fmt.Println("fetch:", err)
+		return
+	}
+	text, err := res.Text()
+	fmt.Println(text, err)
+	// Output:
+	// Notes: notes.txt, 5 bytes <nil>
 }

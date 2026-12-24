@@ -26,7 +26,7 @@ It covers the entire request: connecting, following redirects and **reading the 
 | --- | --- |
 | Zero | The `http.Client`'s own `Timeout`, which is none for `http.DefaultClient` |
 | Positive | That value |
-| Negative | `Fetch` returns an error |
+| Negative | None, even if the `http.Client` has one |
 
 To set a default for a client:
 
@@ -36,7 +36,7 @@ client := gofetch.New(gofetch.Config{
 })
 ```
 
-`Init` can't remove the client's timeout, only replace it with a longer one.
+With [retries](client.md#retries), `Timeout` applies to each attempt, so the total can be several times longer. Use `Signal` to limit them all, including the waits.
 
 ## Signal
 

@@ -12,12 +12,6 @@ Requires **Go 1.27** or later (it uses generic methods, such as `res.JSON[User](
 go get github.com/ruxwez/gofetch
 ```
 
-To try the latest changes before they are released (`nightly` branch, may be unstable):
-
-```sh
-go get github.com/ruxwez/gofetch@nightly
-```
-
 ## GET with JSON
 
 ```go
@@ -70,7 +64,7 @@ res, err := gofetch.Fetch("https://api.example.com/slow", gofetch.Init{
 })
 ```
 
-`Timeout` is optional and covers the entire request, including redirects and reading the body. If set, it replaces the `http.Client`'s `Timeout` for that request; if zero, the client's own timeout applies. A negative value is an error.
+`Timeout` is optional and covers the entire request, including redirects and reading the body. If set, it replaces the `http.Client`'s `Timeout` for that request; if zero, the client's own timeout applies; if negative, there is no limit.
 
 To cancel from outside, or to share a deadline across several operations, use `Signal`:
 
@@ -117,6 +111,31 @@ res, err := api.Fetch("/users/1") // https://api.example.com/v1/users/1
 - A full URL, such as `https://other.example.com/x`, is used as is and ignores the base. For this reason, don't pass unvalidated user input to `Fetch`: users could choose the host. To insert a value into the path, use `url.PathEscape`.
 - `BaseURL` must be an absolute URL with no query or fragment; otherwise, `Fetch` returns an error.
 
+### Default headers
+
+```go
+api := gofetch.New(gofetch.Config{
+	BaseURL: "https://api.example.com/v1",
+	Headers: gofetch.Headers{"Authorization": "Bearer " + token},
+})
+```
+
+They are sent with every request, unless `Init` sets the same header. To avoid leaking credentials, they are only sent to the scheme, host and port of `BaseURL`: a full URL or a redirect to another one doesn't get them. Without a `BaseURL`, they go to any URL you request, but don't follow redirects to other origins.
+
+### Retries
+
+There are none by default. Set `Retries` in `Config` or in `Init` to repeat requests that fail for a temporary reason:
+
+```go
+api := gofetch.New(gofetch.Config{Retries: 3}) // up to 4 attempts
+```
+
+- Network errors, timeouts and statuses 408, 429, 500, 502, 503 and 504 are retried, with exponential backoff or after the time the server sets in `Retry-After`.
+- Only requests that are safe to repeat are retried: `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT` and `DELETE`, or any with an `Idempotency-Key` header.
+- `Timeout` applies to each attempt. Use `Signal` to limit them all.
+
+See [Retries](docs/client.md#retries) for the details.
+
 ### Response size limit
 
 `Text`, `Bytes` and `JSON` load the entire body into memory. With servers you don't trust, you can limit it with `MaxBodyBytes`:
@@ -157,7 +176,7 @@ res, err := gofetch.Fetch(endpoint, gofetch.Init{
 
 Names are compared case-insensitively. The caller's map is never modified. A `Content-Type` in `Headers` (in any capitalization) takes precedence over the inferred one.
 
-Each header is sent only once. To send several values, join them in the same string: with commas for headers that accept lists, such as `Accept`, and with semicolons for `Cookie`:
+Each name is sent only once. To send several values, join them in the same string: with commas for headers that accept lists, such as `Accept`, and with semicolons for `Cookie`:
 
 ```go
 gofetch.Headers{
@@ -166,7 +185,7 @@ gofetch.Headers{
 }
 ```
 
-In HTTP, a comma-separated list is equivalent to repeating the header. Sending the same header on separate lines is not supported. Response headers do keep all their values, because `res.Headers` is an `http.Header`: use `res.Headers.Values("Set-Cookie")`.
+In HTTP, a comma-separated list is equivalent to repeating the header. If a server needs separate lines, use `HeaderValues`, which is an `http.Header`. Response headers also keep all their values, because `res.Headers` is an `http.Header`: use `res.Headers.Values("Set-Cookie")`.
 
 ## `Body` types
 
@@ -177,10 +196,21 @@ In HTTP, a comma-separated list is equivalent to repeating the header. Sending t
 | `string` | `text/plain;charset=UTF-8` |
 | `[]byte` | none |
 | `url.Values` | `application/x-www-form-urlencoded;charset=UTF-8` |
+| `gofetch.FormData` | `multipart/form-data` with its boundary |
 | `io.Reader` | none |
 | value implementing `gofetch.BodyEncoder` | whatever `EncodeBody()` returns |
 
 If the body implements `io.Closer` (for example, an `*os.File`), `Fetch` closes it, just like `net/http`.
+
+To upload files, use `FormData`. They are streamed, not loaded into memory:
+
+```go
+var form gofetch.FormData
+form.Append("title", "My file")
+form.AppendFile("file", "photo.png", file) // closed by Fetch
+
+res, err := gofetch.Fetch(endpoint, gofetch.Init{Method: "POST", Body: form})
+```
 
 Any other type returns an error that states the type and suggests `gofetch.JSON`. If `v` can't be serialized to JSON, the error appears when `Fetch` is called.
 

@@ -18,6 +18,8 @@ if !res.OK {
 }
 ```
 
+With [retries](client.md#retries), you get the error or response of the last attempt.
+
 ## Telling errors apart
 
 Every error starts with `gofetch: ` and wraps the original one, so use `errors.Is` and `errors.As` instead of comparing messages.
@@ -32,7 +34,7 @@ From `Fetch`:
 | Invalid URL | `errors.As` with `*url.Error` |
 | Value not serializable to JSON | `errors.As` with the `encoding/json` type, such as `*json.UnsupportedTypeError` |
 | Error from your own `BodyEncoder` | `errors.Is` or `errors.As` with your error |
-| Unsupported body type, more than one `Init`, negative `Timeout`, `BaseURL` that is not absolute | No specific type: these are mistakes in the calling code |
+| Unsupported body type, more than one `Init`, `BaseURL` that is not absolute | No specific type: these are mistakes in the calling code |
 
 From `JSON`, `Text` and `Bytes`:
 
