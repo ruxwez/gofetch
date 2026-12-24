@@ -18,6 +18,7 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0.0, a minor
 ### Fixed
 
 - A request body that implements `io.Closer` is closed when the request can't be sent, for example because the URL is invalid.
+- A non-empty `*os.File` used as the body is sent with its `Content-Length` instead of chunked transfer encoding.
 
 ## 0.0.1
 

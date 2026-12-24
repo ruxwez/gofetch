@@ -6,7 +6,9 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -76,7 +78,7 @@ func isTransient(ctx context.Context, resp *http.Response, err error) bool {
 	if err != nil {
 		// A response with an error means that CheckRedirect failed.
 		var certErr *tls.CertificateVerificationError
-		return resp == nil && !errors.As(err, &certErr)
+		return resp == nil && !errors.As(err, &certErr) && !isInvalidRequest(err)
 	}
 	switch resp.StatusCode {
 	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
@@ -84,6 +86,15 @@ func isTransient(ctx context.Context, resp *http.Response, err error) bool {
 		return true
 	}
 	return false
+}
+
+// isInvalidRequest reports whether net/http refused to send the request, which
+// would happen again. These errors have no type, only a message.
+func isInvalidRequest(err error) bool {
+	var urlErr *url.Error
+	return errors.As(err, &urlErr) &&
+		(strings.HasPrefix(urlErr.Err.Error(), "unsupported protocol scheme") ||
+			strings.HasPrefix(urlErr.Err.Error(), "net/http: invalid header"))
 }
 
 // retryDelay returns the wait the server asks for in Retry-After or, without

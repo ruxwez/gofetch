@@ -98,7 +98,7 @@ api := gofetch.New(gofetch.Config{
 
 `Init.Retries` replaces it for one request, and a negative value disables it.
 
-**What is retried.** Network errors, timeouts and statuses 408, 429, 500, 502, 503 and 504. Invalid certificates, errors from `CheckRedirect` and anything after `Signal` ends are not.
+**What is retried.** Network errors, timeouts and statuses 408, 429, 500, 502, 503 and 504. Invalid certificates, requests that `net/http` refuses to send (an unsupported URL scheme or an invalid header), errors from `CheckRedirect` and anything after `Signal` ends are not.
 
 **Which requests.** Only those that are safe to repeat:
 
