@@ -72,10 +72,7 @@ func statusText(resp *http.Response) string {
 // Text reads the whole body as a string and closes it.
 func (r *Response) Text() (string, error) {
 	data, err := r.Bytes()
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
+	return string(data), err
 }
 
 // Bytes reads the whole body and closes it. A close error is ignored because

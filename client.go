@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	neturl "net/url"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -70,12 +71,6 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	method := init.Method
-	if method == "" {
-		method = http.MethodGet
-	} else {
-		method = strings.ToUpper(method)
-	}
 
 	body, contentType, err := encodeBody(init.Body)
 	if err != nil {
@@ -85,7 +80,8 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	var req *http.Request
 	url, err = resolveURL(c.baseURL, url)
 	if err == nil {
-		req, err = http.NewRequestWithContext(ctx, method, url, body)
+		// An empty method means GET.
+		req, err = http.NewRequestWithContext(ctx, strings.ToUpper(init.Method), url, body)
 	}
 	if err == nil && init.Timeout < 0 {
 		err = errors.New("negative Init.Timeout")
@@ -100,24 +96,15 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 
 	// Sort keys so duplicate header names in different casings resolve
 	// deterministically and the caller's map is only ever read.
-	keys := make([]string, 0, len(init.Headers))
-	for k := range init.Headers {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	hasContentType := false
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(init.Headers)) {
 		v := init.Headers[k]
 		if strings.EqualFold(k, "Host") {
 			req.Host = v
 			continue
 		}
-		if strings.EqualFold(k, "Content-Type") {
-			hasContentType = true
-		}
 		req.Header.Set(k, v)
 	}
-	if contentType != "" && !hasContentType {
+	if _, ok := req.Header["Content-Type"]; contentType != "" && !ok {
 		req.Header.Set("Content-Type", contentType)
 	}
 

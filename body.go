@@ -42,11 +42,7 @@ func encodeBody(body any) (io.Reader, string, error) {
 	case nil:
 		return nil, "", nil
 	case BodyEncoder:
-		reader, contentType, err := b.EncodeBody()
-		if err != nil {
-			return nil, "", err
-		}
-		return reader, contentType, nil
+		return b.EncodeBody()
 	case string:
 		return strings.NewReader(b), "text/plain;charset=UTF-8", nil
 	case []byte:
