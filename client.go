@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	neturl "net/url"
+	"os"
 	"slices"
 	"strings"
 )
@@ -89,6 +90,14 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 		return nil, err
 	}
 
+	if file, ok := body.(*os.File); ok {
+		// net/http doesn't look up the size of a file, and some servers require it.
+		if n, ok := readerLen(file); ok {
+			// Limited because the file may grow while it is sent.
+			body = &fileBody{Reader: io.LimitReader(file, n), length: n, files: []io.Reader{file}}
+		}
+	}
+
 	var req *http.Request
 	url, err = resolveURL(c.baseURL, url)
 	if err == nil {
@@ -103,8 +112,8 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 		return nil, err
 	}
 
-	if form, ok := body.(*formBody); ok {
-		req.ContentLength = form.length
+	if files, ok := body.(*fileBody); ok {
+		req.ContentLength = files.length
 	}
 	clientHeaders := c.setHeaders(req, init, contentType)
 

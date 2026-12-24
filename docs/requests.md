@@ -174,8 +174,8 @@ res, err := gofetch.Fetch("https://example.com/backups", gofetch.Init{
 Keep in mind:
 
 - **Closing.** If the reader implements `io.Closer`, as `*os.File` does, it is closed for you once it is sent or the request fails.
-- **Length.** The length is only known for `*bytes.Reader`, `*bytes.Buffer` and `*strings.Reader`. Any other reader, including a file, is sent with chunked transfer encoding over HTTP/1.1, which some servers reject.
-- **Redirects.** Those same three types can be sent again. With any other reader, a 307 or 308 redirect is not followed, and you receive the 307 or 308 response itself.
+- **Length.** The `Content-Length` is sent for `*bytes.Reader`, `*bytes.Buffer`, `*strings.Reader` and regular files opened as `*os.File`. Any other reader, or a file with nothing left to read, is sent with chunked transfer encoding over HTTP/1.1, which some servers reject.
+- **Redirects.** `*bytes.Reader`, `*bytes.Buffer` and `*strings.Reader` can be sent again. With any other reader, including a file, a 307 or 308 redirect is not followed, and you receive the 307 or 308 response itself.
 
 ### Custom encoders
 

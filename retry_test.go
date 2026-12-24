@@ -104,6 +104,40 @@ func TestRetriesNotForURLWithoutScheme(t *testing.T) {
 	}
 }
 
+func TestRetriesNotForInvalidRequests(t *testing.T) {
+	tests := []struct {
+		name, url string
+		headers   gofetch.Headers
+		want      int // round trips
+	}{
+		{"scheme", "ftp://example.test/", nil, 1},
+		{"header name", "http://example.test/", gofetch.Headers{"bad name": "x"}, 1},
+		{"header value", "http://example.test/", gofetch.Headers{"X-Bad": "a\nb"}, 1},
+		{"redirect to a bad scheme", "http://example.test/redirect", nil, 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				attempts := 0
+				// The real transport, because the errors must be those of net/http.
+				transport := &http.Transport{}
+				client := transportClient(gofetch.Config{Retries: 2}, func(r *http.Request) (*http.Response, error) {
+					attempts++
+					if r.URL.Path == "/redirect" {
+						return reply(r, 302, http.Header{"Location": {"ftp://example.test/"}}), nil
+					}
+					return transport.RoundTrip(r)
+				})
+				_, err := client.Fetch(tc.url, gofetch.Init{Headers: tc.headers})
+				checkWrapped(t, err)
+				if attempts != tc.want {
+					t.Errorf("round trips = %d, want %d (err = %v)", attempts, tc.want, err)
+				}
+			})
+		})
+	}
+}
+
 func TestRetriesDelay(t *testing.T) {
 	tests := []struct {
 		name       string

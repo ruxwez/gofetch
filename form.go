@@ -53,7 +53,7 @@ func (f FormData) EncodeBody() (io.Reader, string, error) {
 // the next file. w writes to buf; it is a parameter so tests can make it fail.
 func (f FormData) encode(buf *bytes.Buffer, w io.Writer) (io.Reader, string, error) {
 	form := multipart.NewWriter(w)
-	body := &formBody{}
+	body := &fileBody{}
 	var readers []io.Reader
 	lengthKnown := true
 
@@ -103,15 +103,15 @@ func (f FormData) encode(buf *bytes.Buffer, w io.Writer) (io.Reader, string, err
 	return body, form.FormDataContentType(), nil
 }
 
-// formBody streams a form with files.
-type formBody struct {
+// fileBody streams files, alone or inside a form.
+type fileBody struct {
 	io.Reader
 	length int64 // -1 if unknown
 	files  []io.Reader
 }
 
 // Close closes the files that can be closed.
-func (b *formBody) Close() error {
+func (b *fileBody) Close() error {
 	var errs []error
 	for _, file := range b.files {
 		if closer, ok := file.(io.Closer); ok {
