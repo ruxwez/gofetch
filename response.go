@@ -115,7 +115,9 @@ func (r *Response) JSON[T any]() (T, error) {
 }
 
 // Close closes the response body. It is safe to call after Text, Bytes or
-// JSON; closing an already closed body depends on the underlying body.
+// JSON; closing an already closed body depends on the underlying body. It does
+// nothing on a nil Response, so it can be deferred before checking the error
+// from Fetch.
 func (r *Response) Close() error {
 	if r == nil || r.Body == nil {
 		return nil

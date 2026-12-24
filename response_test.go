@@ -380,6 +380,13 @@ func TestResponseClose(t *testing.T) {
 		}
 	})
 
+	t.Run("nil response", func(t *testing.T) {
+		var res *gofetch.Response
+		if err := res.Close(); err != nil {
+			t.Errorf("Close on nil response returned %v, want nil", err)
+		}
+	})
+
 	t.Run("nil body", func(t *testing.T) {
 		if err := (&gofetch.Response{}).Close(); err != nil {
 			t.Errorf("Close on nil body returned %v, want nil", err)
