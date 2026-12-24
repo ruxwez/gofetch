@@ -23,7 +23,7 @@ func doWithRetries(client *http.Client, req *http.Request, retries int) (*http.R
 	}
 	ctx := req.Context()
 	for attempt := 0; ; attempt++ {
-		// Send a copy: a client with a cookie jar adds cookies to the request.
+		// Send a copy: a cookie jar or a transport may change its headers.
 		sent := req.Clone(ctx)
 		if attempt > 0 && req.GetBody != nil {
 			body, err := req.GetBody()

@@ -33,6 +33,7 @@ func TestConfigHeaders(t *testing.T) {
 			http.Header{"X-Api-Key": {"secret"}, "Accept": {"application/json"}, "Content-Type": {"application/xml"}}, "api.internal"},
 		{"other host", "https://api.test", "https://other.test/x", gofetch.Init{}, http.Header{}, "other.test"},
 		{"other scheme", "https://api.test", "http://api.test/x", gofetch.Init{}, http.Header{}, "api.test"},
+		{"other scheme, same port", "https://api.test:8443", "http://api.test:8443/x", gofetch.Init{}, http.Header{}, "api.test:8443"},
 		{"other port", "https://api.test", "https://api.test:8443/x", gofetch.Init{}, http.Header{}, "api.test:8443"},
 		{"invalid base", "http://[::1", "https://api.test/x", gofetch.Init{}, http.Header{}, "api.test"},
 		{"request wins", "https://api.test", "/x",
@@ -89,10 +90,31 @@ func TestConfigHeadersAreCopied(t *testing.T) {
 	}
 }
 
+func TestTransportCannotChangeCallerHeaders(t *testing.T) {
+	client := transportClient(gofetch.Config{Headers: gofetch.Headers{"X-Client": "a"}}, func(r *http.Request) (*http.Response, error) {
+		if got := r.Header.Get("X-Client"); got != "a" {
+			t.Errorf("X-Client = %q, want a", got)
+		}
+		r.Header["X-Client"][0] = "changed"
+		r.Header["X-Init"][0] = "changed"
+		return reply(r, 200, nil), nil
+	})
+	values := http.Header{"X-Init": {"b"}}
+	for range 2 {
+		if _, err := client.Fetch("http://example.test/", gofetch.Init{HeaderValues: values}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := values.Get("X-Init"); got != "b" {
+		t.Errorf("caller's X-Init = %q, want b", got)
+	}
+}
+
 func TestConfigHeadersOnRedirect(t *testing.T) {
 	// a/same -> a/end, a/away -> b/end, a/bounce -> b/back -> a/end
 	var a, b *httptest.Server
 	var last http.Header
+	loops := 0
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/same":
@@ -104,6 +126,7 @@ func TestConfigHeadersOnRedirect(t *testing.T) {
 		case "/back":
 			http.Redirect(w, r, a.URL+"/end", http.StatusFound)
 		case "/loop":
+			loops++
 			http.Redirect(w, r, "/loop", http.StatusFound)
 		default:
 			last = r.Header
@@ -130,8 +153,8 @@ func TestConfigHeadersOnRedirect(t *testing.T) {
 		}
 	}
 
-	if _, err := client.Fetch("/loop"); err == nil {
-		t.Error("redirect loop: err = nil")
+	if _, err := client.Fetch("/loop"); err == nil || loops != 10 {
+		t.Errorf("redirect loop: err = %v after %d requests, want an error after 10", err, loops)
 	}
 
 	stop := errors.New("stop")
