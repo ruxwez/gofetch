@@ -207,7 +207,7 @@ To upload files, use `FormData`. They are streamed, not loaded into memory:
 ```go
 var form gofetch.FormData
 form.Append("title", "My file")
-form.AppendFile("file", "photo.png", file) // closed by Fetch
+form.AppendFile("file", file, "photo.png") // closed by Fetch
 
 res, err := gofetch.Fetch(endpoint, gofetch.Init{Method: "POST", Body: form})
 ```

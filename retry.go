@@ -52,10 +52,13 @@ func doWithRetries(client *http.Client, req *http.Request, retries int) (*http.R
 	}
 }
 
-// isRepeatable reports whether sending req twice is safe and possible.
+// isRepeatable reports whether sending req twice is safe, possible and useful.
 func isRepeatable(req *http.Request) bool {
 	if req.Body != nil && req.GetBody == nil {
 		return false
+	}
+	if req.URL.Host == "" {
+		return false // the scheme is missing, as in "example.com/x"
 	}
 	switch req.Method {
 	case "GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE":

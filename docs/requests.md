@@ -142,7 +142,7 @@ if err != nil {
 }
 var form gofetch.FormData
 form.Append("title", "My photo")
-form.AppendFile("file", "photo.png", file) // closed by Fetch
+form.AppendFile("file", file, "photo.png") // closed by Fetch
 
 res, err := gofetch.Fetch("https://example.com/photos", gofetch.Init{
 	Method: "POST",
@@ -153,7 +153,7 @@ res, err := gofetch.Fetch("https://example.com/photos", gofetch.Init{
 - Don't set the `Content-Type` yourself: it includes a boundary that only the form knows.
 - The content type of each file is inferred from the extension of its name. If it is unknown, it is `application/octet-stream`.
 - Files are streamed, not loaded into memory. For this reason, a form with files can only be sent once: it isn't retried, and a 307 or 308 redirect isn't followed.
-- The `Content-Length` is sent if all files are an `*os.File`, `*bytes.Reader`, `*bytes.Buffer` or `*strings.Reader`. With any other reader, the form is sent with chunked transfer encoding over HTTP/1.1.
+- The `Content-Length` is sent if all files are a non-empty `*os.File`, `*bytes.Reader`, `*bytes.Buffer` or `*strings.Reader`. With any other reader, the form is sent with chunked transfer encoding over HTTP/1.1.
 
 ### Readers and files
 

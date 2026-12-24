@@ -65,12 +65,12 @@ func TestFormData(t *testing.T) {
 		}
 
 		var form gofetch.FormData
-		form.AppendFile("disk", "data", file)
+		form.AppendFile("disk", file, "data")
 		form.Append("title", "My file")
-		form.AppendFile("image", `a"b.png`, strings.NewReader("png"))
-		form.AppendFile("bytes", "b.bin", bytes.NewReader([]byte("bytes")))
-		form.AppendFile("buffer", "c.zzz", bytes.NewBufferString("buffer"))
-		form.AppendFile("nil", "empty", nil)
+		form.AppendFile("image", strings.NewReader("png"), `a"b.png`)
+		form.AppendFile("bytes", bytes.NewReader([]byte("bytes")), "b.bin")
+		form.AppendFile("buffer", bytes.NewBufferString("buffer"), "c.zzz")
+		form.AppendFile("nil", nil, "empty")
 		send(t, "/", &form)
 
 		if length <= 0 {
@@ -105,11 +105,28 @@ func TestFormData(t *testing.T) {
 		_, _ = w.WriteString("piped")
 		w.Close()
 		var form gofetch.FormData
-		form.AppendFile("pipe", "p", r)
-		form.AppendFile("reader", "r", io.MultiReader(strings.NewReader("stream")))
+		form.AppendFile("pipe", r, "p")
+		form.AppendFile("reader", io.MultiReader(strings.NewReader("stream")), "r")
 		send(t, "/", form)
 		if length != -1 || files["pipe"].content != "piped" || files["reader"].content != "stream" {
 			t.Errorf("length = %d, files = %+v", length, files)
+		}
+	})
+
+	t.Run("file that reports no size", func(t *testing.T) {
+		want, err := os.ReadFile("/proc/version")
+		if err != nil {
+			t.Skip("needs /proc")
+		}
+		file, err := os.Open("/proc/version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var form gofetch.FormData
+		form.AppendFile("proc", file, "version")
+		send(t, "/", form)
+		if files["proc"].content != string(want) {
+			t.Errorf("content = %q, want %q", files["proc"].content, want)
 		}
 	})
 
@@ -125,7 +142,7 @@ func TestFormData(t *testing.T) {
 	t.Run("files are closed when not sent", func(t *testing.T) {
 		tb := &trackingBody{reader: strings.NewReader("x")}
 		var form gofetch.FormData
-		form.AppendFile("f", "f", tb)
+		form.AppendFile("f", tb, "f")
 		if _, err := gofetch.Fetch("http://[::1", gofetch.Init{Body: form}); err == nil {
 			t.Fatal("err = nil")
 		}

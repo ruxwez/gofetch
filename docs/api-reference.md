@@ -150,7 +150,7 @@ type FormData struct {
 }
 
 func (f *FormData) Append(name, value string)
-func (f *FormData) AppendFile(name, filename string, file io.Reader)
+func (f *FormData) AppendFile(name string, file io.Reader, filename string)
 func (f FormData) EncodeBody() (io.Reader, string, error)
 ```
 

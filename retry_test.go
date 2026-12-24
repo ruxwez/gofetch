@@ -82,6 +82,19 @@ func TestRetriesWhich(t *testing.T) {
 	}
 }
 
+func TestRetriesNotForURLWithoutScheme(t *testing.T) {
+	for _, url := range []string{"example.test/x", "localhost:8080/x"} {
+		attempts := 0
+		client := transportClient(gofetch.Config{Retries: 1}, func(*http.Request) (*http.Response, error) {
+			attempts++
+			return nil, errors.New("unsupported protocol scheme")
+		})
+		if _, err := client.Fetch(url); err == nil || attempts > 1 {
+			t.Errorf("%s: err = %v after %d attempts", url, err, attempts)
+		}
+	}
+}
+
 func TestRetriesDelay(t *testing.T) {
 	tests := []struct {
 		name       string

@@ -176,12 +176,10 @@ func (c *Client) setHeaders(req *http.Request, init Init, contentType string) ht
 func dropOnCrossOrigin(headers http.Header, next func(*http.Request, []*http.Request) error) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		// Coming back doesn't restore them: the other origin chose this URL.
-		for _, r := range append(via[1:len(via):len(via)], req) {
-			if !sameOrigin(via[0].URL, r.URL) {
-				for k := range headers {
-					req.Header.Del(k)
-				}
-				break
+		left := func(r *http.Request) bool { return !sameOrigin(via[0].URL, r.URL) }
+		if left(req) || slices.ContainsFunc(via, left) {
+			for k := range headers {
+				req.Header.Del(k)
 			}
 		}
 		if next != nil {

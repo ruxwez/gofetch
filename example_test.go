@@ -146,7 +146,7 @@ func ExampleFormData() {
 
 	var form gofetch.FormData
 	form.Append("title", "Notes")
-	form.AppendFile("file", "notes.txt", strings.NewReader("hello"))
+	form.AppendFile("file", strings.NewReader("hello"), "notes.txt")
 
 	res, err := gofetch.Fetch(srv.URL, gofetch.Init{Method: "POST", Body: form})
 	if err != nil {

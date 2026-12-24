@@ -36,7 +36,7 @@ func (f *FormData) Append(name, value string) {
 // AppendFile adds a file with the contents of file. Its content type is
 // inferred from the extension of filename. If file implements io.Closer, Fetch
 // closes it. A nil file is sent empty.
-func (f *FormData) AppendFile(name, filename string, file io.Reader) {
+func (f *FormData) AppendFile(name string, file io.Reader, filename string) {
 	if file == nil {
 		file = strings.NewReader("")
 	}
@@ -126,7 +126,8 @@ func readerLen(r io.Reader) (int64, bool) {
 		return int64(r.Len()), true
 	case *os.File:
 		info, err := r.Stat()
-		if err != nil || !info.Mode().IsRegular() {
+		// Files in /proc report a size of 0 even if they have contents.
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return 0, false
 		}
 		offset, err := r.Seek(0, io.SeekCurrent)
