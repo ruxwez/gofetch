@@ -61,10 +61,6 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	if len(inits) > 1 {
 		return nil, fmt.Errorf("at most one Init is allowed, got %d", len(inits))
 	}
-	var cfg Client
-	if c != nil {
-		cfg = *c
-	}
 	var init Init
 	if len(inits) == 1 {
 		init = inits[0]
@@ -87,7 +83,7 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 	}
 
 	var req *http.Request
-	url, err = resolveURL(cfg.baseURL, url)
+	url, err = resolveURL(c.baseURL, url)
 	if err == nil {
 		req, err = http.NewRequestWithContext(ctx, method, url, body)
 	}
@@ -125,11 +121,11 @@ func (c *Client) fetch(url string, inits []Init) (*Response, error) {
 		req.Header.Set("Content-Type", contentType)
 	}
 
-	maxBodyBytes := cfg.maxBodyBytes
+	maxBodyBytes := c.maxBodyBytes
 	if init.MaxBodyBytes != 0 {
 		maxBodyBytes = init.MaxBodyBytes
 	}
-	httpClient := cfg.httpClient
+	httpClient := c.httpClient
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
