@@ -3,6 +3,8 @@ package gofetch_test
 import (
 	"bytes"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -94,6 +96,38 @@ func TestFormData(t *testing.T) {
 		}
 		if _, err := file.Stat(); err == nil {
 			t.Error("file was not closed")
+		}
+	})
+
+	t.Run("file that grows while it is sent", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "log")
+		if err := os.WriteFile(path, []byte("before"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var form gofetch.FormData
+		form.AppendFile("log", file, "log")
+		body, contentType, err := form.EncodeBody()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer body.(io.Closer).Close()
+		if err := os.WriteFile(path, []byte("before and after"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, params, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		part, err := multipart.NewReader(body, params["boundary"]).NextPart()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := io.ReadAll(part); string(data) != "before" || err != nil {
+			t.Errorf("content = %q, %v, want before", data, err)
 		}
 	})
 

@@ -41,10 +41,19 @@ func TestRetriesWhich(t *testing.T) {
 		{"init replaces config", 5, gofetch.Init{Retries: 1}, 503, nil, 2},
 		{"negative disables", 5, gofetch.Init{Retries: -1}, 503, nil, 1},
 		{"network error", 2, gofetch.Init{}, 0, netErr, 3},
+		{"408", 2, gofetch.Init{}, 408, nil, 3},
 		{"429", 2, gofetch.Init{}, 429, nil, 3},
+		{"500", 2, gofetch.Init{}, 500, nil, 3},
+		{"502", 2, gofetch.Init{}, 502, nil, 3},
+		{"504", 2, gofetch.Init{}, 504, nil, 3},
 		{"404", 2, gofetch.Init{}, 404, nil, 1},
 		{"501", 2, gofetch.Init{}, 501, nil, 1},
 		{"bad certificate", 2, gofetch.Init{}, 0, &tls.CertificateVerificationError{Err: netErr}, 1},
+		{"HEAD", 2, gofetch.Init{Method: "HEAD"}, 503, nil, 3},
+		{"OPTIONS", 2, gofetch.Init{Method: "OPTIONS"}, 503, nil, 3},
+		{"TRACE", 2, gofetch.Init{Method: "TRACE"}, 503, nil, 3},
+		{"DELETE", 2, gofetch.Init{Method: "DELETE"}, 503, nil, 3},
+		{"PATCH", 2, gofetch.Init{Method: "PATCH", Body: "x"}, 503, nil, 1},
 		{"PUT", 2, gofetch.Init{Method: "PUT", Body: "x"}, 503, nil, 3},
 		{"POST", 2, gofetch.Init{Method: "POST", Body: "x"}, 503, nil, 1},
 		{"POST with key", 2, gofetch.Init{Method: "POST", Body: "x", Headers: gofetch.Headers{"Idempotency-Key": "1"}}, 503, nil, 3},
@@ -133,18 +142,50 @@ func TestRetriesDelay(t *testing.T) {
 	}
 }
 
-func TestRetriesBackoffIsCapped(t *testing.T) {
+func TestRetriesBackoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var last time.Time
+		attempt, random := 0, false
 		client := transportClient(gofetch.Config{Retries: 80}, func(r *http.Request) (*http.Response, error) {
-			if d := time.Since(last); !last.IsZero() && (d < 125*time.Millisecond || d > 30*time.Second) {
-				t.Errorf("waited %v", d)
+			if attempt > 0 {
+				limit := min(250*time.Millisecond<<min(attempt-1, 10), 30*time.Second)
+				d := time.Since(last)
+				if d < limit/2 || d > limit {
+					t.Errorf("wait %d = %v, want %v to %v", attempt, d, limit/2, limit)
+				}
+				random = random || d != limit/2 && d != limit
 			}
+			attempt++
 			last = time.Now()
 			return reply(r, 503, nil), nil
 		})
 		if _, err := client.Fetch("http://example.test/"); err != nil {
 			t.Fatal(err)
+		}
+		if !random {
+			t.Error("the wait has no jitter")
+		}
+	})
+}
+
+func TestRetriesCloseDiscardedResponses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var bodies []*trackingBody
+		client := transportClient(gofetch.Config{Retries: 2}, func(r *http.Request) (*http.Response, error) {
+			res := reply(r, 503, nil)
+			bodies = append(bodies, &trackingBody{reader: strings.NewReader("busy")})
+			res.Body = bodies[len(bodies)-1]
+			return res, nil
+		})
+		res, err := client.Fetch("http://example.test/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bodies[0].closes != 1 || bodies[1].closes != 1 || bodies[2].closes != 0 {
+			t.Errorf("closes = %d, %d, %d, want 1, 1, 0", bodies[0].closes, bodies[1].closes, bodies[2].closes)
+		}
+		if text, err := res.Text(); text != "busy" || err != nil {
+			t.Errorf("Text() = %q, %v, want the last response", text, err)
 		}
 	})
 }
@@ -190,6 +231,10 @@ func TestRetriesAndContext(t *testing.T) {
 		_, err := client.Fetch("http://example.test/", gofetch.Init{Signal: ctx})
 		if !errors.Is(err, context.Canceled) || attempts != 1 {
 			t.Errorf("err = %v after %d attempts", err, attempts)
+		}
+		var urlErr *url.Error
+		if !errors.As(err, &urlErr) {
+			t.Errorf("err = %v, want the error of the attempt", err)
 		}
 	})
 	t.Run("timeout is per attempt", func(t *testing.T) {

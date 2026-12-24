@@ -143,7 +143,7 @@ func (c *Client) setHeaders(req *http.Request, init Init, contentType string) ht
 	header := init.Headers.toHTTP()
 	// Sorted for the same reason as in toHTTP.
 	for _, k := range slices.Sorted(maps.Keys(init.HeaderValues)) {
-		header[http.CanonicalHeaderKey(k)] = slices.Clone(init.HeaderValues[k])
+		header[http.CanonicalHeaderKey(k)] = init.HeaderValues[k]
 	}
 	if _, ok := header["Content-Type"]; contentType != "" && !ok {
 		header.Set("Content-Type", contentType)
@@ -155,7 +155,7 @@ func (c *Client) setHeaders(req *http.Request, init Init, contentType string) ht
 		for k, v := range c.headers {
 			if _, ok := header[k]; !ok {
 				used[k] = v
-				header[k] = slices.Clone(v)
+				header[k] = v
 			}
 		}
 	}
