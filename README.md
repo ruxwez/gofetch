@@ -1,24 +1,24 @@
 # gofetch
 
-Librería pequeña de Go con una API parecida a `fetch` de JavaScript sobre `net/http`. Sin dependencias externas.
+Small Go library with an API similar to JavaScript's `fetch`, built on `net/http`. No external dependencies.
 
-El comportamiento (redirecciones, gzip transparente, pooling de conexiones) es el de `net/http`, no el de un navegador: no hay CORS, cookies de navegador, CSP ni nada propio del entorno web.
+Its behavior (redirects, transparent gzip, connection pooling) is that of `net/http`, not of a browser: there is no CORS, browser cookies, CSP or anything else specific to the web environment.
 
-Requiere **Go 1.27** o superior (usa métodos genéricos, como `res.JSON[User]()`).
+Requires **Go 1.27** or later (it uses generic methods, such as `res.JSON[User]()`).
 
-## Instalación
+## Installation
 
 ```sh
 go get github.com/ruxwez/gofetch
 ```
 
-Para probar los últimos cambios antes de que salgan en una versión (rama `nightly`, puede ser inestable):
+To try the latest changes before they are released (`nightly` branch, may be unstable):
 
 ```sh
 go get github.com/ruxwez/gofetch@nightly
 ```
 
-## GET con JSON
+## GET with JSON
 
 ```go
 type User struct {
@@ -33,7 +33,7 @@ if err != nil {
 defer res.Close()
 
 if !res.OK {
-	return fmt.Errorf("respuesta inesperada: %d %s", res.Status, res.StatusText)
+	return fmt.Errorf("unexpected response: %d %s", res.Status, res.StatusText)
 }
 
 user, err := res.JSON[User]()
@@ -43,9 +43,9 @@ if err != nil {
 fmt.Println(user.Name)
 ```
 
-`JSON`, `Text` y `Bytes` leen todo el cuerpo y lo cierran; por eso el `defer res.Close()` es inocuo después de llamarlos.
+`JSON`, `Text` and `Bytes` read the whole body and close it, so the `defer res.Close()` is harmless after calling them.
 
-## POST con JSON
+## POST with JSON
 
 ```go
 res, err := gofetch.Fetch("https://api.example.com/users", gofetch.Init{
@@ -58,15 +58,27 @@ if err != nil {
 defer res.Close()
 ```
 
-`Init` es opcional y se admite como máximo uno por llamada. `Method` vacío significa `GET`; cualquier otro valor se pasa a mayúsculas.
+`Init` is optional, and at most one is allowed per call. An empty `Method` means `GET`; any other value is converted to uppercase.
 
-## Timeout y cancelación
+## Timeout and cancellation
+
+**There is no timeout by default**: if the server doesn't respond, `Fetch` can wait forever. To set a limit on a request, use `Timeout`:
+
+```go
+res, err := gofetch.Fetch("https://api.example.com/slow", gofetch.Init{
+	Timeout: 5 * time.Second,
+})
+```
+
+`Timeout` is optional and covers the entire request, including redirects and reading the body. If set, it replaces the `http.Client`'s `Timeout` for that request; if zero, the client's own timeout applies. A negative value is an error.
+
+To cancel from outside, or to share a deadline across several operations, use `Signal`:
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
 
-res, err := gofetch.Fetch("https://api.example.com/lento", gofetch.Init{Signal: ctx})
+res, err := gofetch.Fetch("https://api.example.com/slow", gofetch.Init{Signal: ctx})
 if err != nil {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("timeout: %w", err)
@@ -76,9 +88,9 @@ if err != nil {
 defer res.Close()
 ```
 
-`Signal` es un `context.Context`; si es `nil` se usa `context.Background()`.
+`Signal` is a `context.Context`; if it is `nil`, `context.Background()` is used. It can be combined with `Timeout`: whichever expires first wins. In both cases, `errors.Is(err, context.DeadlineExceeded)` detects the timeout.
 
-## Cliente propio
+## Custom client
 
 ```go
 client := gofetch.New(gofetch.Config{
@@ -88,34 +100,89 @@ client := gofetch.New(gofetch.Config{
 res, err := client.Fetch("https://api.example.com/users/1")
 ```
 
-`Config.HTTPClient` nil usa `http.DefaultClient`. El valor cero de `Client` (`var c gofetch.Client`) también funciona y es seguro de usar concurrentemente. `gofetch.Fetch` usa un cliente por defecto del paquete.
+A nil `Config.HTTPClient` uses `http.DefaultClient`. The zero value of `Client` (`var c gofetch.Client`) also works and is safe for concurrent use. `gofetch.Fetch` uses a package-level default client.
 
-## Cabeceras y Host
+### Base URL
+
+With `BaseURL` you create a client that points to an API and then pass only the paths:
+
+```go
+api := gofetch.New(gofetch.Config{BaseURL: "https://api.example.com/v1"})
+
+res, err := api.Fetch("/users/1") // https://api.example.com/v1/users/1
+```
+
+- The base and the path are joined with a single `/`, so `users/1` and `/users/1` give the same result. The base's path (`/v1`) is always kept.
+- You can also add the query: `api.Fetch("/users?page=2")`.
+- A full URL, such as `https://other.example.com/x`, is used as is and ignores the base. For this reason, don't pass unvalidated user input to `Fetch`: users could choose the host. To insert a value into the path, use `url.PathEscape`.
+- `BaseURL` must be an absolute URL with no query or fragment; otherwise, `Fetch` returns an error.
+
+### Response size limit
+
+`Text`, `Bytes` and `JSON` load the entire body into memory. With servers you don't trust, you can limit it with `MaxBodyBytes`:
+
+```go
+res, err := gofetch.Fetch("https://api.example.com/users", gofetch.Init{
+	MaxBodyBytes: 10 << 20, // 10 MiB
+})
+if err != nil {
+	return err
+}
+users, err := res.JSON[[]User]()
+if errors.Is(err, gofetch.ErrBodyTooLarge) {
+	// the response exceeds the limit
+}
+```
+
+It is optional, and there is no limit by default. It counts bytes after decompression and doesn't affect code that reads `res.Body` directly.
+
+To apply the same limit to all of a client's requests, set it in `Config`:
+
+```go
+client := gofetch.New(gofetch.Config{MaxBodyBytes: 10 << 20})
+```
+
+The value in `Init` takes precedence over the one in `Config`: zero uses the client's value, and a negative value removes the limit for that request.
+
+## Headers and Host
 
 ```go
 res, err := gofetch.Fetch(endpoint, gofetch.Init{
 	Headers: gofetch.Headers{
 		"Accept": "application/json",
-		"Host":   "api.internal", // se aplica a req.Host, no como cabecera normal
+		"Host":   "api.internal", // applied to req.Host, not as a regular header
 	},
 })
 ```
 
-Los nombres se comparan sin distinguir mayúsculas. El mapa del llamador nunca se modifica. Un `Content-Type` en `Headers` (con cualquier capitalización) tiene prioridad sobre el inferido.
+Names are compared case-insensitively. The caller's map is never modified. A `Content-Type` in `Headers` (in any capitalization) takes precedence over the inferred one.
 
-## Tipos de `Body`
+Each header is sent only once. To send several values, join them in the same string: with commas for headers that accept lists, such as `Accept`, and with semicolons for `Cookie`:
 
-| Tipo de `Body` | Content-Type inferido |
+```go
+gofetch.Headers{
+	"Accept": "application/json, text/plain",
+	"Cookie": "a=1; b=2",
+}
+```
+
+In HTTP, a comma-separated list is equivalent to repeating the header. Sending the same header on separate lines is not supported. Response headers do keep all their values, because `res.Headers` is an `http.Header`: use `res.Headers.Values("Set-Cookie")`.
+
+## `Body` types
+
+| `Body` type | Inferred Content-Type |
 | --- | --- |
-| `nil` | sin cuerpo, sin Content-Type |
+| `nil` | no body, no Content-Type |
 | `gofetch.JSON(v)` | `application/json` |
 | `string` | `text/plain;charset=UTF-8` |
-| `[]byte` | ninguno |
+| `[]byte` | none |
 | `url.Values` | `application/x-www-form-urlencoded;charset=UTF-8` |
-| `io.Reader` | ninguno |
-| valor que implementa `gofetch.BodyEncoder` | el que devuelva `EncodeBody()` |
+| `io.Reader` | none |
+| value implementing `gofetch.BodyEncoder` | whatever `EncodeBody()` returns |
 
-Cualquier otro tipo devuelve un error que indica el tipo y sugiere `gofetch.JSON`. Si `v` no se puede serializar a JSON, el error aparece al ejecutar `Fetch`.
+If the body implements `io.Closer` (for example, an `*os.File`), `Fetch` closes it, just like `net/http`.
+
+Any other type returns an error that states the type and suggests `gofetch.JSON`. If `v` can't be serialized to JSON, the error appears when `Fetch` is called.
 
 ```go
 type BodyEncoder interface {
@@ -123,31 +190,33 @@ type BodyEncoder interface {
 }
 ```
 
-## Errores
+## Errors
 
-- Los estados 4xx y 5xx **no** son errores: `err` es `nil` y hay que mirar `res.OK` (y `res.Status`, `res.StatusText`). Cuando hay error, la respuesta es `nil`.
-- Los errores de verdad (red, contexto, cuerpo no soportado, JSON, más de un `Init`) llevan el prefijo `gofetch: ` una sola vez y envuelven el original, así que funcionan `errors.Is` y `errors.As`:
+- 4xx and 5xx statuses are **not** errors: `err` is `nil` and you need to check `res.OK` (and `res.Status`, `res.StatusText`). When there is an error, the response is `nil`.
+- Actual errors (network, context, unsupported body, JSON, more than one `Init`) carry the `gofetch: ` prefix exactly once and wrap the original, so `errors.Is` and `errors.As` work:
 
 ```go
 res, err := gofetch.Fetch(endpoint, gofetch.Init{Signal: ctx})
 if err != nil {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		// cancelado o timeout
+		// canceled or timed out
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
-		// error de red de net/http
+		// net/http network error
 	}
 	return err
 }
 ```
 
-## Cuándo llamar a `Close`
+A response without a body, such as a `204 No Content`, is not valid JSON: `res.JSON[T]()` returns an error. Check `res.Status` before decoding if the server may respond this way.
 
-El cuerpo de la respuesta (`res.Body`) es perezoso y hay que cerrarlo para liberar la conexión:
+## When to call `Close`
 
-- Si usas `res.Text()`, `res.Bytes()` o `res.JSON[T]()`, el cuerpo se lee entero y se cierra automáticamente, aunque haya error.
-- Si no vas a leer el cuerpo (por ejemplo, porque `!res.OK` y no te interesa el detalle) o lo lees tú directamente desde `res.Body`, llama a `res.Close()`.
+The response body (`res.Body`) is lazy and must be closed to release the connection:
+
+- If you use `res.Text()`, `res.Bytes()` or `res.JSON[T]()`, the body is read in full and closed automatically, even if there is an error.
+- If you aren't going to read the body (for example, because `!res.OK` and you don't care about the details), or you read it yourself directly from `res.Body`, call `res.Close()`.
 
 ```go
 res, err := gofetch.Fetch(endpoint)
@@ -157,6 +226,6 @@ if err != nil {
 defer res.Close()
 ```
 
-## Licencia
+## License
 
 [MIT](LICENSE)
